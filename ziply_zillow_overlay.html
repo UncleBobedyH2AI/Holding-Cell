@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Property Intelligence: Ziply Fiber Coverage Overlay</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh;
+            overflow: hidden;
+        }
+        
+        .container {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            height: 100vh;
+        }
+        
+        .sidebar {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            overflow-y: auto;
+            box-shadow: 2px 0 20px rgba(0,0,0,0.1);
+        }
+        
+        .sidebar h1 {
+            color: #2c3e50;
+            font-size: 24px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        
+        .search-section {
+            margin-bottom: 25px;
+        }
+        
+        .search-section h3 {
+            color: #34495e;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+        
+        .input-group {
+            margin-bottom: 15px;
+        }
+        
+        input[type="text"], select, textarea {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: border-color 0.3s ease;
+        }
+        
+        input[type="text"]:focus, select:focus, textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .btn {
+            width: 100%;
+            padding: 12px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: transform 0.2s ease;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+        }
+        
+        .legend {
+            margin-top: 20px;
+            padding: 15px;
+            background: rgba(52, 152, 219, 0.1);
+            border-radius: 8px;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+            margin-right: 10px;
+        }
+        
+        .results-panel {
+            margin-top: 20px;
+            padding: 15px;
+            background: rgba(46, 204, 113, 0.1);
+            border-radius: 8px;
+            display: none;
+        }
+        
+        .results-panel.show {
+            display: block;
+        }
+        
+        .metric {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            padding: 5px 0;
+            border-bottom: 1px solid rgba(0,0,0,0.1);
+        }
+        
+        .metric:last-child {
+            border-bottom: none;
+        }
+        
+        .score {
+            font-weight: bold;
+            color: #27ae60;
+        }
+        
+        #map {
+            height: 100vh;
+            position: relative;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.9);
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 1000;
+        }
+        
+        .map-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 10px;
+            border-radius: 8px;
+            backdrop-filter: blur(10px);
+        }
+        
+        .layer-toggle {
+            display: block;
+            margin-bottom: 5px;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <h1>🏠 Property Intelligence</h1>
+            
+            <div class="search-section">
+                <h3>📍 Location Search</h3>
+                <div class="input-group">
+                    <input type="text" id="addressInput" placeholder="Enter Bozeman, MT address..." />
+                </div>
+                <button class="btn" onclick="searchLocation()">Search Property</button>
+            </div>
+            
+            <div class="search-section">
+                <h3>⚙️ Filter Priorities</h3>
+                <div class="input-group">
+                    <select id="internetPriority">
+                        <option value="high">Internet Speed: Critical</option>
+                        <option value="medium">Internet Speed: Important</option>
+                        <option value="low">Internet Speed: Nice to Have</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <select id="safetyPriority">
+                        <option value="high">Safety: Critical</option>
+                        <option value="medium">Safety: Important</option>
+                        <option value="low">Safety: Nice to Have</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <select id="schoolPriority">
+                        <option value="high">Schools: Critical</option>
+                        <option value="medium">Schools: Important</option>
+                        <option value="low">Schools: Nice to Have</option>
+                    </select>
+                </div>
+            </div>
+            
+            <div class="legend">
+                <h3>🗺️ Map Legend</h3>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #00ff00;"></div>
+                    <span>Ziply Fiber Coverage</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ffaa00;"></div>
+                    <span>Planned Fiber Expansion</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ff0000;"></div>
+                    <span>High Crime Areas</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #0066ff;"></div>
+                    <span>Top School Districts</span>
+                </div>
+            </div>
+            
+            <div class="results-panel" id="resultsPanel">
+                <h3>📊 Property Analysis</h3>
+                <div class="metric">
+                    <span>Internet Speed Available:</span>
+                    <span class="score" id="internetScore">--</span>
+                </div>
+                <div class="metric">
+                    <span>Safety Score:</span>
+                    <span class="score" id="safetyScore">--</span>
+                </div>
+                <div class="metric">
+                    <span>School Rating:</span>
+                    <span class="score" id="schoolScore">--</span>
+                </div>
+                <div class="metric">
+                    <span>Environmental Risk:</span>
+                    <span class="score" id="envScore">--</span>
+                </div>
+                <div class="metric">
+                    <span>Overall Score:</span>
+                    <span class="score" id="totalScore">--</span>
+                </div>
+            </div>
+        </div>
+        
+        <div style="position: relative;">
+            <div id="map"></div>
+            
+            <div class="map-controls">
+                <label class="layer-toggle">
+                    <input type="checkbox" id="fiberLayer" checked> Fiber Coverage
+                </label>
+                <label class="layer-toggle">
+                    <input type="checkbox" id="crimeLayer"> Crime Data
+                </label>
+                <label class="layer-toggle">
+                    <input type="checkbox" id="schoolLayer"> School Districts
+                </label>
+                <label class="layer-toggle">
+                    <input type="checkbox" id="envLayer"> Environmental Risk
+                </label>
+            </div>
+            
+            <div class="loading" id="loading" style="display: none;">
+                <div class="pulse">🔍 Analyzing Property Data...</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+    <script>
+        // Initialize map centered on Bozeman, MT
+        const map = L.map('map').setView([45.6770, -111.0429], 12);
+        
+        // Add OpenStreetMap tile layer
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+        
+        // Layer groups for different data types
+        const fiberLayer = L.layerGroup().addTo(map);
+        const crimeLayer = L.layerGroup();
+        const schoolLayer = L.layerGroup();
+        const envLayer = L.layerGroup();
+        
+        // Sample Ziply Fiber coverage areas (Bozeman approximation)
+        const fiberCoverage = [
+            {
+                name: "Downtown Bozeman",
+                coords: [[45.685, -111.05], [45.685, -111.03], [45.675, -111.03], [45.675, -111.05]],
+                speed: "10 Gbps"
+            },
+            {
+                name: "MSU Area",
+                coords: [[45.665, -111.045], [45.665, -111.025], [45.655, -111.025], [45.655, -111.045]],
+                speed: "5 Gbps"
+            },
+            {
+                name: "Four Corners",
+                coords: [[45.695, -111.065], [45.695, -111.045], [45.685, -111.045], [45.685, -111.065]],
+                speed: "2 Gbps"
+            }
+        ];
+        
+        // Add fiber coverage polygons
+        fiberCoverage.forEach(area => {
+            const polygon = L.polygon(area.coords, {
+                color: '#00ff00',
+                fillColor: '#00ff00',
+                fillOpacity: 0.3,
+                weight: 2
+            }).addTo(fiberLayer);
+            
+            polygon.bindPopup(`
+                <strong>${area.name}</strong><br>
+                Ziply Fiber Available<br>
+                Max Speed: <strong>${area.speed}</strong>
+            `);
+        });
+        
+        // Sample crime data (mock data for demonstration)
+        const crimeData = [
+            {lat: 45.680, lng: -111.040, level: "low", incidents: 2},
+            {lat: 45.670, lng: -111.035, level: "medium", incidents: 5},
+            {lat: 45.675, lng: -111.050, level: "low", incidents: 1}
+        ];
+        
+        // Sample school data
+        const schoolData = [
+            {lat: 45.685, lng: -111.045, name: "Bozeman High School", rating: 8.5},
+            {lat: 45.675, lng: -111.040, name: "Chief Joseph Middle School", rating: 7.8},
+            {lat: 45.670, lng: -111.035, name: "Longfellow Elementary", rating: 9.1}
+        ];
+        
+        // Add school markers
+        schoolData.forEach(school => {
+            const marker = L.circleMarker([school.lat, school.lng], {
+                color: '#0066ff',
+                fillColor: '#0066ff',
+                fillOpacity: 0.7,
+                radius: 8
+            }).addTo(schoolLayer);
+            
+            marker.bindPopup(`
+                <strong>${school.name}</strong><br>
+                Rating: <strong>${school.rating}/10</strong>
+            `);
+        });
+        
+        // Layer toggle functionality
+        document.getElementById('fiberLayer').addEventListener('change', function(e) {
+            if (e.target.checked) {
+                map.addLayer(fiberLayer);
+            } else {
+                map.removeLayer(fiberLayer);
+            }
+        });
+        
+        document.getElementById('crimeLayer').addEventListener('change', function(e) {
+            if (e.target.checked) {
+                // Add crime heat map
+                crimeData.forEach(crime => {
+                    const color = crime.level === 'low' ? '#ffff00' : crime.level === 'medium' ? '#ff8800' : '#ff0000';
+                    const marker = L.circleMarker([crime.lat, crime.lng], {
+                        color: color,
+                        fillColor: color,
+                        fillOpacity: 0.6,
+                        radius: crime.incidents * 2
+                    }).addTo(crimeLayer);
+                    
+                    marker.bindPopup(`Crime Level: ${crime.level}<br>Incidents: ${crime.incidents}`);
+                });
+                map.addLayer(crimeLayer);
+            } else {
+                crimeLayer.clearLayers();
+                map.removeLayer(crimeLayer);
+            }
+        });
+        
+        document.getElementById('schoolLayer').addEventListener('change', function(e) {
+            if (e.target.checked) {
+                map.addLayer(schoolLayer);
+            } else {
+                map.removeLayer(schoolLayer);
+            }
+        });
+        
+        // Search functionality
+        function searchLocation() {
+            const address = document.getElementById('addressInput').value;
+            if (!address) return;
+            
+            document.getElementById('loading').style.display = 'block';
+            
+            // Simulate analysis delay
+            setTimeout(() => {
+                // Mock analysis results
+                const results = analyzeProperty(address);
+                displayResults(results);
+                
+                // Add marker for searched property
+                const marker = L.marker([45.6770 + (Math.random() - 0.5) * 0.02, -111.0429 + (Math.random() - 0.5) * 0.02])
+                    .addTo(map)
+                    .bindPopup(`<strong>${address}</strong><br>Click for detailed analysis`)
+                    .openPopup();
+                
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('resultsPanel').classList.add('show');
+            }, 2000);
+        }
+        
+        function analyzeProperty(address) {
+            // Mock analysis - in real version, this would query multiple APIs
+            return {
+                internet: Math.floor(Math.random() * 10) + 1 + " Gbps",
+                safety: Math.floor(Math.random() * 10) + 1,
+                school: Math.floor(Math.random() * 10) + 1,
+                environment: Math.floor(Math.random() * 10) + 1,
+                overall: Math.floor(Math.random() * 10) + 1
+            };
+        }
+        
+        function displayResults(results) {
+            document.getElementById('internetScore').textContent = results.internet;
+            document.getElementById('safetyScore').textContent = results.safety + "/10";
+            document.getElementById('schoolScore').textContent = results.school + "/10";
+            document.getElementById('envScore').textContent = results.environment + "/10";
+            document.getElementById('totalScore').textContent = results.overall + "/10";
+        }
+        
+        // Allow Enter key to search
+        document.getElementById('addressInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                searchLocation();
+            }
+        });
+    </script>
+</body>
+</html>
